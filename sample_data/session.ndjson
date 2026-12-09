@@ -1,0 +1,6 @@
+{"op":"separate","run":"straight","pinned":"r1","paired":[],"cutoff":"1/4","coupons":[{"id":"r1","traces":{"p-cold":[[0,4]],"p-hot":[[3,2]],"q-cold":[[2,2]],"q-hot":[[4,1]]}},{"id":"v1","traces":{"p-cold":[[2,4]],"p-hot":[[1,2]],"q-cold":[[5,2]],"q-hot":[[7,1]]}}]}
+{"op":"verify","run":"straight","fold":"reference"}
+{"op":"verify","run":"straight","fold":"validation"}
+{"op":"read","run":"straight"}
+{"op":"remove","run":"straight","coupon":"r1"}
+{"op":"read","run":"straight"}

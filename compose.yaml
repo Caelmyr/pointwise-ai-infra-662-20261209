@@ -1,0 +1,5 @@
+services:
+  lab:
+    build: .
+    network_mode: none
+    stdin_open: true
