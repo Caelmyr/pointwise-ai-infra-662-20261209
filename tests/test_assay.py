@@ -98,3 +98,20 @@ class TestAssay(unittest.TestCase):
         self.assertFalse(plan['verified'])
         self.assertEqual(plan['allocation_error'],'missing_reference_coupon')
         self.assertEqual(compare_verified(current)['verified'],[])
+
+    def test_loss_of_last_witness_blocks_reverification_while_sibling_fold_holds(self):
+        current = setup()
+        verify(current,'reference')
+        verify(current,'validation')
+        # validation's only full-coverage witness is v; retiring it revokes and
+        # prevents recertification, while the reference report survives intact.
+        action = remove(current,'v')
+        self.assertEqual(action['withdrawn'],['validation'])
+        checked = verify(current,'validation')
+        self.assertFalse(checked['verified'])
+        self.assertEqual(checked['missing'],list(CONDITIONS))
+        reference = verify(current,'reference')
+        self.assertTrue(reference['verified'])
+        self.assertEqual(set(current['verified']),{'reference'})
+        # the physical custody record itself is never rewritten by retirement
+        self.assertEqual(current['folds'],{'reference':['r1','r2'],'validation':['v']})

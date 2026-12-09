@@ -31,6 +31,25 @@ class TestMeasurement(unittest.TestCase):
         self.assertEqual(Range.inspect(packets).zeros,3)
         self.assertEqual(Range.inspect(divided).segments,4)
 
+    def test_split_equivalent_repetitions_keep_the_same_variance_eligibility(self):
+        # Splitting the same repeated readings across packets must not flip the
+        # variance qualification, at either side of the cutoff.
+        packets = (Sample(0,3),Sample(2,1),)
+        divided = (Sample(0,1),Sample(0,1),Sample(0,1),Sample(2,1))
+        for cutoff, eligible in ((Fraction(3,4),True),(Fraction(7,10),False)):
+            with self.subTest(cutoff=cutoff):
+                one = qualify((Coupon('s',{'p-cold':packets}),),cutoff)['s']['p-cold']
+                other = qualify((Coupon('s',{'p-cold':divided}),),cutoff)['s']['p-cold']
+                for field in ('mean','variance','readings','within_limit'):
+                    self.assertEqual(one[field],other[field])
+                self.assertIs(one['within_limit'],eligible)
+                self.assertEqual(one['readings'],4)
+        # the raw packet distinction is still preserved as provenance
+        packed = qualify((Coupon('s',{'p-cold':packets}),),Fraction(1))['s']['p-cold']['source']
+        split = qualify((Coupon('s',{'p-cold':divided}),),Fraction(1))['s']['p-cold']['source']
+        self.assertEqual(packed['reported_repetitions'],split['reported_repetitions'])
+        self.assertNotEqual(packed['packets'],split['packets'])
+
     def test_centered_exact_variance_at_large_reading(self):
         base = 10**12-10
         observations = (Sample(base,10**9),Sample(base+2,10**9))

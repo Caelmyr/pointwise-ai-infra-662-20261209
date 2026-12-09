@@ -36,6 +36,14 @@ class Record:
                 raise Damaged('missing archive requirements')
             if any(member not in measurements for member in state['retired']):
                 raise Damaged('unknown retired coupon')
+            if 'status' in state and state['status'] not in ('assigned','held'):
+                raise Damaged('invalid stored partition status')
+            if 'option_count' in state and (type(state['option_count']) is not int or state['option_count']<0):
+                raise Damaged('invalid stored layout count')
+            if 'hold' in state and state['hold'] is not None and not isinstance(state['hold'],list):
+                raise Damaged('invalid stored hold record')
+            if state.get('preferred_reference') is not None and state['preferred_reference'] not in measurements:
+                raise Damaged('unknown stored preferred coupon')
             if set(state['verified'])-set(GROUPS):
                 raise Damaged('unknown issued group')
             for stored in state['verified'].values():

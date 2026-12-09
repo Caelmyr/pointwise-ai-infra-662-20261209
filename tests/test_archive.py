@@ -105,3 +105,20 @@ class TestArchive(unittest.TestCase):
         with self.assertRaises(Damaged):
             store.read('batch')
         self.assertIsNone(store.read('unknown'))
+
+    def test_held_partition_state_round_trips_and_rejects_corrupt_status(self):
+        held = physical()
+        held['folds'] = {'reference':[],'validation':[]}
+        held['status'] = 'held'
+        held['option_count'] = 0
+        held['hold'] = [{'reason':'no_compliant_layout'}]
+        held['preferred_reference'] = None
+        store = self.archive()
+        store.separate('pending','fp',lambda: held)
+        self.assertEqual(store.read('pending')['status'],'held')
+        store.db.execute("UPDATE campaigns SET document=json_set(document,'$.status','borrowed') WHERE run='pending'")
+        with self.assertRaises(Damaged):
+            store.read('pending')
+        store.db.execute("UPDATE campaigns SET document=json_set(document,'$.status','held','$.option_count',-1) WHERE run='pending'")
+        with self.assertRaises(Damaged):
+            store.read('pending')

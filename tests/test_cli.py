@@ -1,12 +1,14 @@
 import json
 from pathlib import Path
 from select import select
+import resource
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 BASE = Path(__file__).resolve().parents[1]
+RSS_LIMIT = 64*1024*1024
 
 
 def encode(*operations):
@@ -101,3 +103,72 @@ class TestCLI(unittest.TestCase):
         self.assertEqual(reference['result']['condition_report']['p-cold']['mean'],'0')
         self.assertEqual(validation['result']['condition_report']['p-cold']['mean'],'2')
         self.assertEqual(set(read['record']['verified']),{'reference','validation'})
+
+    def test_held_campaign_is_explicit_and_durable_across_reopen(self):
+        order = {'op':'separate','run':'held','pinned':'a','paired':[],'cutoff':'1',
+                 'coupons':[{'id':'a','traces':{'p-cold':[[1,4]],'q-hot':[[1,4]]}},
+                            {'id':'b','traces':{'p-cold':[[2,4]],'q-hot':[[2,4]]}}]}
+        with TemporaryDirectory() as temp:
+            archive = str(Path(temp)/'held.sqlite3')
+            first = execute(encode(order),'--archive',archive)[0]
+            self.assertEqual(first['status'],'held')
+            self.assertEqual(first['folds'],{'reference':[],'validation':[]})
+            self.assertEqual(first['option_count'],0)
+            self.assertTrue(any(item['reason']=='condition_unobserved' for item in first['hold']))
+            replay = execute(encode(order),'--archive',archive)[0]
+            self.assertTrue(replay['replay'])
+            self.assertEqual(replay['hold'],first['hold'])
+            reopened = execute(encode({'op':'read','run':'held'},
+                                      {'op':'audit','run':'held'}),'--archive',archive)
+            self.assertEqual(reopened[0]['record']['status'],'held')
+            self.assertFalse(reopened[1]['result']['eligible'])
+            verify = execute(encode({'op':'verify','run':'held','fold':'reference'}),'--archive',archive)[0]
+            self.assertTrue(verify['found'])
+            self.assertFalse(verify['result']['verified'])
+
+    def test_preferred_reference_changes_saved_layout_deterministically(self):
+        coupons = [{'id':name,'traces':{cell:[[1,4]] for cell in
+                    ('p-cold','p-hot','q-cold','q-hot')}} for name in ('a','b','c','d')]
+        order = {'op':'separate','run':'pref','pinned':'a','paired':[],'cutoff':'1','coupons':coupons}
+        plain = execute(encode(order))[0]
+        chosen = execute(encode({**order,'preferred_reference':'b'}))[0]
+        self.assertEqual(plain['folds']['reference'],['a'])
+        self.assertEqual(chosen['folds']['reference'],['a','b'])
+        self.assertGreater(chosen['option_count'],1)
+        self.assertEqual(execute(encode({**order,'preferred_reference':'b'}))[0]['folds'],
+                         chosen['folds'])
+
+    def test_split_packets_keep_eligibility_in_continuous_flow(self):
+        base = {'op':'separate','run':'split','pinned':'a','paired':[],'cutoff':'3/4',
+                'coupons':[{'id':'a','traces':{'p-cold':[[0,3],[2,1]]}},
+                           {'id':'b','traces':{'p-cold':[[5,4]]}}]}
+        divided = json.loads(json.dumps(base))
+        divided['run'] = 'divided'
+        divided['coupons'][0]['traces']['p-cold'] = [[0,1],[0,1],[0,1],[2,1]]
+        packed, split = execute(encode(base,divided))
+        for run in (packed,split):
+            evidence = run['measurements']['a']['p-cold']
+            self.assertEqual((evidence['mean'],evidence['variance'],evidence['readings']),
+                             ('1/2','3/4',4))
+            self.assertTrue(evidence['within_limit'])
+        self.assertNotEqual(packed['measurements']['a']['p-cold']['source']['packets'],
+                            split['measurements']['a']['p-cold']['source']['packets'])
+
+    def test_maximum_frame_stays_under_memory_limit_and_keeps_line_responses(self):
+        coupons = [{'id':f'c{index:02d}',
+                    'traces':{'p-cold':[[index-7,10**9] for _ in range(2857)]}} for index in range(14)]
+        order = {'op':'separate','run':'heavy','pinned':'c00','paired':[],
+                 'cutoff':'1000000000000','coupons':coupons}
+        body = json.dumps(order,separators=(',',':'))
+        frame = (body+' '*((4*1024*1024)-len(body)-1)+'\n').encode()
+        tail = encode(*([{'op':'inventory'}]*25))
+        before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+        done = subprocess.run([sys.executable,'-B','-m','couponfold'],cwd=BASE,input=frame+tail,
+                              capture_output=True,check=True,timeout=120)
+        peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+        self.assertLessEqual(peak*1024,RSS_LIMIT)
+        self.assertGreater(peak,before)  # the measurement really ran in a child
+        replies = [json.loads(line) for line in done.stdout.splitlines()]
+        self.assertEqual([row['line'] for row in replies],list(range(1,27)))
+        self.assertTrue(all(row['ok'] for row in replies))
+        self.assertEqual(replies[0]['source_totals']['c00']['physical_packets'],2857)

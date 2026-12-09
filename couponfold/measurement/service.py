@@ -33,7 +33,10 @@ class Moments:
 
 
 def assess(samples):
-    return Moments.accumulate(samples,by_count=False).assessed()
+    # Weight every physical repetition equally. Splitting the same repeated
+    # readings across several packets must not change the moments, otherwise
+    # equivalent raw streams could receive different variance eligibility.
+    return Moments.accumulate(samples,by_count=True).assessed()
 
 
 def qualify(coupons, cutoff):

@@ -17,3 +17,6 @@
 | TRAP-57 | Repeated or concurrent retirement and durable verification | `couponfold/archive/service.py` | `tests/test_archive.py` |
 | TRAP-58 | Physical overlap defeats individual condition evidence | `couponfold/partition/service.py` | `tests/test_partition.py` |
 | TRAP-60 | Counts and sums preserved across equivalent raw packets | `couponfold/measurement/service.py` | `tests/test_measurement.py` |
+| TRAP-61 | Marginals look crossed but a fold misses a station/condition cell | `couponfold/partition/service.py` | `tests/test_partition.py` |
+| TRAP-62 | No compliant split: explicit held status with reasons, replayed durably | `couponfold/partition/service.py`, `couponfold/archive` | `tests/test_partition.py`, `tests/test_cli.py` |
+| TRAP-63 | Unequal fold sizes and deterministic `preferred_reference` tie-break | `couponfold/partition/service.py` | `tests/test_partition.py`, `tests/test_cli.py` |
